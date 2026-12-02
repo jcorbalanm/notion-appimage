@@ -15,23 +15,26 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Setup node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
 
       - run: bash -x build.sh
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           path: build/app/dist/Notion-*.AppImage
 
       - name: Get Notion release version
-        run: fullpath=$(ls build/app/dist/Notion-*) && binary=${fullpath/'build/app/dist/Notion-'/} && echo "::set-output name=version::${binary/.AppImage/}"
         id: version
+        run: |
+          fullpath=$(ls build/app/dist/Notion-*)
+          binary=${fullpath/'build/app/dist/Notion-'/}
+          echo "version=${binary/.AppImage/}" >> "$GITHUB_OUTPUT"
 
       - name: Get latest GitHub release version
         uses: pozetroninc/github-action-get-latest-release@master
@@ -42,31 +45,18 @@ jobs:
       - name: Get current date
         if: ${{ ! contains(steps.latest_release.outputs.release, steps.version.outputs.version) }}
         id: date
-        run: echo "::set-output name=date::$(date +'%Y-%m-%d')"
-
-      - name: Create release
-        if: ${{ ! contains(steps.latest_release.outputs.release, steps.version.outputs.version) }}
-        uses: actions/create-release@v1
-        id: create_release
-        with:
-          draft: false
-          prerelease: false
-          release_name: Release ${{ steps.version.outputs.version }} built on ${{ steps.date.outputs.date }}
-          tag_name: ${{ steps.version.outputs.version }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+        run: echo "date=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
 
       - name: Add x86_64 to AppImage
         if: ${{ ! contains(steps.latest_release.outputs.release, steps.version.outputs.version) }}
         run: mv build/app/dist/Notion-${{ steps.version.outputs.version }}.AppImage build/app/dist/Notion-${{ steps.version.outputs.version }}-x86_64.AppImage
 
-      - name: Upload AppImage
+      - name: Create release
         if: ${{ ! contains(steps.latest_release.outputs.release, steps.version.outputs.version) }}
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+        uses: softprops/action-gh-release@v3
         with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: build/app/dist/Notion-${{ steps.version.outputs.version }}-x86_64.AppImage
-          asset_name: Notion-${{ steps.version.outputs.version }}-x86_64.AppImage
-          asset_content_type: application/AppImage
+          draft: false
+          prerelease: false
+          name: Release ${{ steps.version.outputs.version }} built on ${{ steps.date.outputs.date }}
+          tag_name: ${{ steps.version.outputs.version }}
+          files: build/app/dist/Notion-${{ steps.version.outputs.version }}-x86_64.AppImage
