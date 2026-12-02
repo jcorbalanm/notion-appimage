@@ -29,16 +29,27 @@ pushd app
 rm icon.ico
 cp ../../assets/icon.png .
 
+# Notion resolves its tray icon against process.resourcesPath, but the Windows
+# package ships no icon that loads on Linux. new Tray() throws on a missing
+# file, so without these there is no tray icon and no way to quit but pkill.
+mkdir ../tray
+cp ../../assets/notion-dark-jsdelivr-net.png ../tray/linuxTrayIcon.png
+cp ../../assets/notion-light-jsdelivr-net.png ../tray/linuxTrayIconInverted.png
+
+# - Keep the Linux tray icon branch reachable (the next rule would otherwise
+#   force the Windows .ico branch, which no longer resolves to a real file)
 # - Patch platform detection
 # - Disable auto update
 sed --in-place '
+	s/if("win32"===process.platform)\([A-Za-z_$][A-Za-z0-9_$]*\)="trayIcon\.ico"/if(false)\1="trayIcon.ico"/
 	s/"win32"===process.platform/(true)/g
 	s/_.Store.getState().app.preferences?.isAutoUpdaterDisabled/(true)/g
 ' .webpack/main/index.js
 
 # Don't let electron-builder rebuild native dependencies
 # https://www.electron.build/cli
-npx --yes electron-builder@25 --linux appimage --config.npmRebuild=false
+npx --yes electron-builder@25 --linux appimage --config.npmRebuild=false \
+	--config.extraResources.from=../tray --config.extraResources.to=.
 popd
 
 popd
