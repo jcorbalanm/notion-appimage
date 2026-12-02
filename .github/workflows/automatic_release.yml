@@ -36,23 +36,28 @@ jobs:
           binary=${fullpath/'build/app/dist/Notion-'/}
           echo "version=${binary/.AppImage/}" >> "$GITHUB_OUTPUT"
 
-      - name: Get latest GitHub release version
-        uses: pozetroninc/github-action-get-latest-release@master
-        with:
-          repository: ${{ github.repository }}
-        id: latest_release
+      - name: Check whether this version is already released
+        id: released
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Get current date
-        if: ${{ ! contains(steps.latest_release.outputs.release, steps.version.outputs.version) }}
+        if: steps.released.outputs.exists == 'false'
         id: date
         run: echo "date=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
 
       - name: Add x86_64 to AppImage
-        if: ${{ ! contains(steps.latest_release.outputs.release, steps.version.outputs.version) }}
+        if: steps.released.outputs.exists == 'false'
         run: mv build/app/dist/Notion-${{ steps.version.outputs.version }}.AppImage build/app/dist/Notion-${{ steps.version.outputs.version }}-x86_64.AppImage
 
       - name: Create release
-        if: ${{ ! contains(steps.latest_release.outputs.release, steps.version.outputs.version) }}
+        if: steps.released.outputs.exists == 'false'
         uses: softprops/action-gh-release@v3
         with:
           draft: false
