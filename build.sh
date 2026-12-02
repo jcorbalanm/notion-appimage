@@ -1,3 +1,7 @@
+# Without this a failed step is silently skipped and the build "succeeds"
+# with a broken or missing AppImage.
+set -e
+
 mkdir build
 pushd build
 
@@ -22,8 +26,9 @@ cp package/prebuilds/linux-x64.node app/node_modules/better-sqlite3/build/Releas
 
 pushd app
 
-# Official icon is not recognized by electron builder
-rm icon.ico
+# Official icon is not recognized by electron builder.
+# --force because Notion stopped shipping icon.ico as of 7.46.0.
+rm --force icon.ico
 cp ../../assets/icon.png .
 
 # Notion resolves its tray icon against process.resourcesPath, but the Windows
