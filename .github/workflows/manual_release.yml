@@ -6,6 +6,9 @@ on:
 jobs:
   Build_release:
     name: build_release
+    # Releasing is only ever correct from main. Use the Build workflow to
+    # build a branch without publishing.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
 
     steps:

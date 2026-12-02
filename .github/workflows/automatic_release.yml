@@ -8,6 +8,9 @@ on:
 jobs:
   Build_release:
     name: build_release
+    # Releasing is only ever correct from main. Scheduled runs always report
+    # the default branch, so this only stops a dispatch against a branch.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
 
     steps:
