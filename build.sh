@@ -51,7 +51,8 @@ sed --in-place '
 # Don't let electron-builder rebuild native dependencies
 # https://www.electron.build/cli
 npx --yes electron-builder@25 --linux appimage --config.npmRebuild=false \
-	--config.extraResources.from=../tray --config.extraResources.to=.
+	--config.extraResources.from=../tray --config.extraResources.to=. \
+	--config.electronVersion="$(7z e -so ../app-64.7z version)"
 popd
 
 popd
