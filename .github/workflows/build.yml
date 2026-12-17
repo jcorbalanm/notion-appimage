@@ -25,3 +25,8 @@ jobs:
         with:
           name: Notion-AppImage
           path: build/app/dist/Notion-*.AppImage
+
+      - name: Verify AppImage
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools
+          ./check-appimage.sh build/app/dist/Notion-*.AppImage

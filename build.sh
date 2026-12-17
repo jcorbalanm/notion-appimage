@@ -42,11 +42,17 @@ cp ../../assets/notion-light-jsdelivr-net.png ../tray/linuxTrayIconInverted.png
 #   force the Windows .ico branch, which no longer resolves to a real file)
 # - Patch platform detection
 # - Disable auto update
-sed --in-place '
-	s/if("win32"===process.platform)\([A-Za-z_$][A-Za-z0-9_$]*\)="trayIcon\.ico"/if(false)\1="trayIcon.ico"/
-	s/"win32"===process.platform/(true)/g
-	s/_.Store.getState().app.preferences?.isAutoUpdaterDisabled/(true)/g
-' .webpack/main/index.js
+patch() {
+	if ! grep --quiet -- "$1" .webpack/main/index.js; then
+		echo "build.sh: pattern no longer matches Notion's code: $1" >&2
+		exit 1
+	fi
+	sed --in-place "s/$1/$2/g" .webpack/main/index.js
+}
+
+patch 'if("win32"===process.platform)\([A-Za-z_$][A-Za-z0-9_$]*\)="trayIcon\.ico"' 'if(false)\1="trayIcon.ico"'
+patch '"win32"===process.platform' '(true)'
+patch '[A-Za-z_$][A-Za-z0-9_$.]*\.getState()\.app\.preferences?\.isAutoUpdaterDisabled' '(true)'
 
 # Don't let electron-builder rebuild native dependencies
 # https://www.electron.build/cli
