@@ -3,11 +3,19 @@ name: Build
 on:
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   Build:
-    name: build
-    runs-on: ubuntu-24.04
+    name: build (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-26.04
+          - arch: aarch64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
 
     steps:
       - name: Checkout
@@ -18,15 +26,19 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ostree squashfs-tools
+
       - run: bash -x build.sh
+
+      - name: Verify AppImage
+        run: ./check-appimage.sh build/Notion-*-${{ matrix.arch }}.AppImage build/glibc-${{ matrix.arch }}
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Notion-AppImage
-          path: build/app/dist/Notion-*.AppImage
-
-      - name: Verify AppImage
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools
-          ./check-appimage.sh build/app/dist/Notion-*.AppImage
+          name: Notion-AppImage-${{ matrix.arch }}
+          path: |
+            build/Notion-*-${{ matrix.arch }}.AppImage
+            build/glibc-${{ matrix.arch }}
+          if-no-files-found: error
