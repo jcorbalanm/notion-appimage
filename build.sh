@@ -1,64 +1,90 @@
-# Without this a failed step is silently skipped and the build "succeeds"
-# with a broken or missing AppImage.
-set -e
+#!/usr/bin/env bash
+# Build the Notion AppImage from Notion's official Linux release.
+#
+# Notion publishes its Linux app as a Flatpak in an OSTree repository at
+# https://app.linux-packages.notion.com/. The app inside is a plain native
+# Electron build, so it is repacked exactly as Notion ships it: no Windows
+# installer, no patching of Notion's files, no electron-builder.
+#
+# Builds for the machine's own architecture (x86_64 or aarch64), because the
+# checks in check-appimage.sh need to read the binaries natively.
+#
+# Requires: ostree, squashfs-tools, curl, Node.js & npm, standard Unix tools.
+# Output:   build/Notion-<version>-<arch>.AppImage
+
+set -euo pipefail
+
+arch=$(uname -m)
+case $arch in
+	x86_64 | aarch64) ;;
+	*) echo "build.sh: unsupported architecture: $arch" >&2; exit 1 ;;
+esac
+
+remote=https://app.linux-packages.notion.com
+app_id=com.notion.app.desktop.notion
+ref=app/$app_id/$arch/stable
+appimagetool=https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$arch.AppImage
 
 mkdir build
-pushd build
+cd build
 
-curl --location https://www.notion.so/desktop/windows/download --output installer
+# Pull the release and verify it against Notion's signing key, so a tampered
+# mirror or a man in the middle fails the build instead of being repacked.
+curl --fail --silent --show-error --location "$remote/notion.gpg" --output notion.gpg
+ostree init --repo=repo --mode=bare-user
+ostree remote add --repo=repo --gpg-import=notion.gpg notion "$remote"
+ostree pull --repo=repo notion "$ref"
+ostree checkout --repo=repo --user-mode "$ref" flatpak
 
-7z e installer \$PLUGINSDIR/app-64.7z
-7z x app-64.7z resources/
-npx --yes @electron/asar extract resources/app.asar app
+# Everything outside lib/$app_id is Flatpak plumbing (zypak, the Electron
+# BaseApp's libraries) that a regular desktop already provides
+mkdir --parents AppDir/usr/lib
+mv "flatpak/files/lib/$app_id" AppDir/usr/lib/notion
 
-sqlite=$(node --print "require('./app/package.json').dependencies['better-sqlite3']")
+npx --yes @electron/asar extract-file AppDir/usr/lib/notion/resources/app.asar package.json
+version=$(node --print "require('./package.json').version")
 
-# Download better-sqlite3
-# It's a git:// URL, don't bother doing it otherwise
-npm pack better-sqlite3@$sqlite
-tar --extract --file better-sqlite3-*.tgz
+cat > AppDir/AppRun <<'EOF'
+#!/bin/sh
+here=$(dirname "$(readlink -f "$0")")
 
-# The Windows package ships a Windows better_sqlite3.node, which makes Notion's
-# sqlite server exit at startup with "invalid ELF header". better-sqlite3 is
-# built on Node-API, which is ABI stable across Node and Electron, so the
-# published Linux binary can be dropped in as-is - no rebuild, no toolchain.
-cp package/prebuilds/linux-x64.node app/node_modules/better-sqlite3/build/Release/better_sqlite3.node
+# chrome-sandbox can't be setuid inside an AppImage, so Chromium can only
+# sandbox through unprivileged user namespaces. Where those are blocked
+# (Ubuntu 24.04+ by default) Notion aborts at launch, so run it unsandboxed.
+if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] ||
+	! unshare --user --map-root-user true 2>/dev/null; then
+	set -- --no-sandbox "$@"
+fi
 
-pushd app
+exec "$here/usr/lib/notion/Notion" "$@"
+EOF
+chmod +x AppDir/AppRun
 
-# Official icon is not recognized by electron builder.
-# --force because Notion stopped shipping icon.ico as of 7.46.0.
-rm --force icon.ico
-cp ../../assets/icon.png .
+# Notion's own desktop entry, pointed at the AppImage
+sed --expression 's/^Exec=.*/Exec=AppRun %U/' \
+	--expression 's/^Icon=.*/Icon=notion/' \
+	--expression '/^$/d' \
+	"flatpak/export/share/applications/$app_id.desktop" > AppDir/notion.desktop
+grep --quiet '^StartupWMClass=' AppDir/notion.desktop || echo 'StartupWMClass=Notion' >> AppDir/notion.desktop
 
-# Notion resolves its tray icon against process.resourcesPath, but the Windows
-# package ships no icon that loads on Linux. new Tray() throws on a missing
-# file, so without these there is no tray icon and no way to quit but pkill.
-mkdir ../tray
-cp ../../assets/notion-dark-jsdelivr-net.png ../tray/linuxTrayIcon.png
-cp ../../assets/notion-light-jsdelivr-net.png ../tray/linuxTrayIconInverted.png
+for icon in flatpak/export/share/icons/hicolor/*/apps/"$app_id".png; do
+	size=$(basename "$(dirname "$(dirname "$icon")")")
+	mkdir --parents "AppDir/usr/share/icons/hicolor/$size/apps"
+	cp "$icon" "AppDir/usr/share/icons/hicolor/$size/apps/notion.png"
+done
+cp AppDir/usr/share/icons/hicolor/256x256/apps/notion.png AppDir/notion.png
+ln --symbolic notion.png AppDir/.DirIcon
 
-# - Keep the Linux tray icon branch reachable (the next rule would otherwise
-#   force the Windows .ico branch, which no longer resolves to a real file)
-# - Patch platform detection
-# - Disable auto update
-patch() {
-	if ! grep --quiet -- "$1" .webpack/main/index.js; then
-		echo "build.sh: pattern no longer matches Notion's code: $1" >&2
-		exit 1
-	fi
-	sed --in-place "s/$1/$2/g" .webpack/main/index.js
-}
-
-patch 'if("win32"===process.platform)\([A-Za-z_$][A-Za-z0-9_$]*\)="trayIcon\.ico"' 'if(false)\1="trayIcon.ico"'
-patch '"win32"===process.platform' '(true)'
-patch '[A-Za-z_$][A-Za-z0-9_$.]*\.getState()\.app\.preferences?\.isAutoUpdaterDisabled' '(true)'
-
-# Don't let electron-builder rebuild native dependencies
-# https://www.electron.build/cli
-npx --yes electron-builder@25 --linux appimage --config.npmRebuild=false \
-	--config.extraResources.from=../tray --config.extraResources.to=. \
-	--config.electronVersion="$(7z e -so ../app-64.7z version)"
-popd
-
-popd
+# Unpack appimagetool instead of running the AppImage, so building needs
+# neither FUSE nor a host that lets an AppImage execute directly (containers,
+# and hosts with an AppImage binfmt handler, often don't).
+# The squashfs payload starts right after the ELF section headers.
+curl --fail --silent --show-error --location "$appimagetool" --output appimagetool.AppImage
+offset=$(node --print "
+	const fs = require('fs');
+	const header = Buffer.alloc(64);
+	fs.readSync(fs.openSync('appimagetool.AppImage', 'r'), header, 0, 64, 0);
+	Number(header.readBigUInt64LE(0x28)) + header.readUInt16LE(0x3a) * header.readUInt16LE(0x3c);
+")
+unsquashfs -offset "$offset" -dest appimagetool -quiet -no-progress appimagetool.AppImage > /dev/null
+ARCH=$arch appimagetool/AppRun --no-appstream AppDir "Notion-$version-$arch.AppImage"
