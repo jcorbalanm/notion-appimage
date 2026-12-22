@@ -6,67 +6,66 @@ on:
   workflow_dispatch:
 
 jobs:
-  Build_release:
-    name: build_release
+  Build:
     # Releasing is only ever correct from main. Scheduled runs always report
     # the default branch, so this only stops a dispatch against a branch.
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    uses: ./.github/workflows/build.yml
+
+  Release:
+    needs: Build
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup node
-        uses: actions/setup-node@v7
+      - name: Download AppImages
+        uses: actions/download-artifact@v7
         with:
-          node-version: 22
+          pattern: Notion-AppImage-*
+          merge-multiple: true
+          path: dist
 
-      - run: bash -x build.sh
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          path: build/app/dist/Notion-*.AppImage
-
-      - name: Verify AppImage
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools
-          ./check-appimage.sh build/app/dist/Notion-*.AppImage
-
-      - name: Get Notion release version
-        id: version
-        run: |
-          fullpath=$(ls build/app/dist/Notion-*)
-          binary=${fullpath/'build/app/dist/Notion-'/}
-          echo "version=${binary/.AppImage/}" >> "$GITHUB_OUTPUT"
-
-      - name: Check whether this version is already released
-        id: released
+      - name: Decide whether to release
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          if gh release view "${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
+          versions=$(find dist -name 'Notion-*.AppImage' -printf '%f\n' | sed --regexp-extended 's/^Notion-(.*)-(x86_64|aarch64)\.AppImage$/\1/' | sort --unique)
+          # Don't publish if the architectures are on different versions
+          if [ "$(echo "$versions" | wc --lines)" -ne 1 ]; then
+            echo "::warning::Architectures are on different versions: ${versions//$'\n'/ }"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          version=$versions
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          # Don't publish if this version is already released
+          if gh release view "$version" > /dev/null 2>&1; then
+            echo "Notion $version is already released"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
           else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "date=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Get current date
-        if: steps.released.outputs.exists == 'false'
-        id: date
-        run: echo "date=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
-
-      - name: Add x86_64 to AppImage
-        if: steps.released.outputs.exists == 'false'
-        run: mv build/app/dist/Notion-${{ steps.version.outputs.version }}.AppImage build/app/dist/Notion-${{ steps.version.outputs.version }}-x86_64.AppImage
+          {
+            echo "Requires glibc:"
+            echo
+            for arch in x86_64 aarch64; do
+              echo "- $arch: $(cat "dist/glibc-$arch") or newer"
+            done
+          } > dist/notes.md
 
       - name: Create release
-        if: steps.released.outputs.exists == 'false'
+        if: steps.release.outputs.publish == 'true'
         uses: softprops/action-gh-release@v3
         with:
           draft: false
           prerelease: false
-          name: Release ${{ steps.version.outputs.version }} built on ${{ steps.date.outputs.date }}
-          tag_name: ${{ steps.version.outputs.version }}
-          files: build/app/dist/Notion-${{ steps.version.outputs.version }}-x86_64.AppImage
+          name: Release ${{ steps.release.outputs.version }} built on ${{ steps.release.outputs.date }}
+          tag_name: ${{ steps.release.outputs.version }}
+          body_path: dist/notes.md
+          files: dist/Notion-*.AppImage
