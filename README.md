@@ -39,4 +39,3 @@ Prepare dependencies:
 - curl and standard Unix tools
 
 Then run [`build.sh`](build.sh). It builds for the machine's own architecture and writes `build/Notion-<version>-<arch>.AppImage`. [`check-appimage.sh`](check-appimage.sh) verifies the result.
-
