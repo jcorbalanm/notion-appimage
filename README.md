@@ -1,4 +1,4 @@
-**Note:** This is just an up to date version of @kidonng Appimage. I just updated the GitHub Action and made it run every day for always up-to-date releases. I was unable to get this changes merged in the old repository, so i created this one as a standalone instead of a for so it appears on Google and GitHub searches.
+**Note:** This used to be an up to date version of @kidonng Appimage. I just updated the GitHub Action and made it run every day for always up-to-date releases, but it has evolved into a repackage of the official Notion Linux release.
 
 # Notion AppImage
 
@@ -40,20 +40,3 @@ Prepare dependencies:
 
 Then run [`build.sh`](build.sh). It builds for the machine's own architecture and writes `build/Notion-<version>-<arch>.AppImage`. [`check-appimage.sh`](check-appimage.sh) verifies the result.
 
-## Q&A
-
-### Why this over alternatives (e.g. web version)?
-
-[Please read my Reddit post.](https://www.reddit.com/r/Notion/comments/17f8jhg/notion_desktop_app_on_linux_unofficial/)
-
-### Why AppImage?
-
-I would rather use the web version than other solutions.
-
-If you are on Arch Linux, I recommend [`notion-app-electron`](https://aur.archlinux.org/packages/notion-app-electron) on AUR which is (co-)maintained by me.
-
-### What about [notion-enhancer](https://github.com/notion-enhancer/notion-repackaged)?
-
-notion-enhancer's development is snailing and last release was almost two years ago, at the end of 2021. There are several showstoppers even if you use the vanilla repacked version without notion-enhancer.
-
-This project is inspired by notion-enhancer, albeit sharing no code.

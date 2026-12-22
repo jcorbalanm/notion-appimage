@@ -1,16 +1,9 @@
 #!/usr/bin/env bash
 # Build the Notion AppImage from Notion's official Linux release.
 #
-# Notion publishes its Linux app as a Flatpak in an OSTree repository at
+# Notion now publishes its Linux app as a Flatpak in an OSTree repository at
 # https://app.linux-packages.notion.com/. The app inside is a plain native
-# Electron build, so it is repacked exactly as Notion ships it: no Windows
-# installer, no patching of Notion's files, no electron-builder.
-#
-# Builds for the machine's own architecture (x86_64 or aarch64), because the
-# checks in check-appimage.sh need to read the binaries natively.
-#
-# Requires: ostree, squashfs-tools, curl, Node.js & npm, standard Unix tools.
-# Output:   build/Notion-<version>-<arch>.AppImage
+# Electron build, so it is repacked exactly as Notion ships it.
 
 set -euo pipefail
 
